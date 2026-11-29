@@ -9,22 +9,44 @@ on:
 jobs:
   build:
     name: Build and analyse default scheme using xcodebuild command
-    runs-on: macos-latest
+    runs-on: xcode-27
+    timeout-minutes: 120
+    env:
+      HUSK: ${{ github.workspace }}/Husk
+      IOS_DEPS: ${{ github.workspace }}/Husk/build/ios-arm64/sysroot
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Set Default Scheme
+      - name: Checkout Husk
+        uses: actions/checkout@v4
+        with:
+          repository: Leviidev/Husk
+          path: Husk
+      - name: Install build tools
         run: |
-          scheme_list=$(xcodebuild -list -json | tr -d "\n")
-          default=$(echo $scheme_list | ruby -e "require 'json'; puts JSON.parse(STDIN.gets)['project']['targets'][0]")
-          echo $default | cat >default
-          echo Using default scheme: $default
-      - name: Build
-        env:
-          scheme: ${{ 'default' }}
+          for tool in xcodegen meson ninja pkg-config; do
+            brew list --formula "$tool" >/dev/null 2>&1 || brew install "$tool"
+          done
+          rustup target add aarch64-apple-ios
+      - name: Build Husk dependencies
+        working-directory: Husk
         run: |
-          if [ $scheme = default ]; then scheme=$(cat default); fi
-          if [ "`ls -A | grep -i \\.xcworkspace\$`" ]; then filetype_parameter="workspace" && file_to_build="`ls -A | grep -i \\.xcworkspace\$`"; else filetype_parameter="project" && file_to_build="`ls -A | grep -i \\.xcodeproj\$`"; fi
-          file_to_build=`echo $file_to_build | awk '{$1=$1;print}'`
-          xcodebuild clean build analyze -scheme "$scheme" -"$filetype_parameter" "$file_to_build" | xcpretty && exit ${PIPESTATUS[0]}
+          bash scripts/fetch_sources.sh
+          bash scripts/build_ios.sh libffi glib libslirp
+          bash scripts/build_rppairing_ios.sh
+      - name: Prepare Henge dependencies
+        run: |
+          zsh ios/scripts/fetch_deps.sh
+          zsh tools/build_ios_restore.sh
+          make ios-lib build/henge-agent.gz build/tl-samples.dmg
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Build and analyze
+        working-directory: ios
+        run: |
+          xcodebuild -project Henge.xcodeproj -scheme Henge -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            clean build analyze
