@@ -90,6 +90,8 @@ ios/scripts/package_ipa.sh
 
 That produces `~/Desktop/Henge.ipa`, and `package_ipa.sh --trollstore` writes `Henge.tipa`.
 
+To build without a Mac, connect this repository to [Codemagic](https://codemagic.io/), add it as an application using `codemagic.yaml`, and start the **Build Henge IPA and TIPA** workflow manually. Download both packages from the build artifacts. Codemagic usage and available build minutes depend on your account and plan.
+
 `make` builds the engine for the Mac, `build/hengevm`, and `make test` runs its tests.
 
 ## Licence
