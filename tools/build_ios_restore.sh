@@ -26,6 +26,7 @@ DEPS="$BUILD/deps"
 SDK="$(xcrun --sdk $SDKNAME --show-sdk-path)"
 CC+=(-isysroot "$SDK")
 mkdir -p "$OUT"
+ZIP_BUILD="$DEPS/libzip-$SDKNAME"
 COMMON=(-O2 -w -DHAVE_CONFIG_H -I"$TP/restore_config" -I"$TP" -I"$TP/libusb-1.0" -I"$TP/curl_include"
         -I"$TP/libplist/include" -I"$TP/libimobiledevice-glue/include" -I"$TP/libusbmuxd/include"
         -I"$TP/libimobiledevice/include" -I"$TP/libimobiledevice" -I"$TP/libtatsu/include" -I"$TP/libirecovery/include"
@@ -47,16 +48,15 @@ compile() { # name extra-flags... -- files...
     done
 }
 
-# libzip: cmake makes its config headers and the library.
-if [ ! -f "$DEPS/libzip/lib/libzip.a" ]; then
-    cmake -S "$TP/libzip" -B "$DEPS/libzip" "${CMAKE_TARGET[@]}" -DCMAKE_OSX_ARCHITECTURES=arm64 \
-        -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
-        -DZLIB_INCLUDE_DIR="$SDK/usr/include" -DZLIB_LIBRARY="$SDK/usr/lib/libz.tbd" -DENABLE_COMMONCRYPTO=OFF \
-        -DENABLE_GNUTLS=OFF -DENABLE_MBEDTLS=OFF -DENABLE_OPENSSL=OFF -DENABLE_WINDOWS_CRYPTO=OFF -DENABLE_BZIP2=OFF \
-        -DENABLE_LZMA=OFF -DENABLE_ZSTD=OFF -DBUILD_TOOLS=OFF -DBUILD_REGRESS=OFF -DBUILD_OSSFUZZ=OFF \
-        -DBUILD_EXAMPLES=OFF -DBUILD_DOC=OFF -DLIBZIP_DO_INSTALL=OFF >/dev/null
-    cmake --build "$DEPS/libzip" -j4 >/dev/null
-fi
+# Always configure with the selected SDK; a cached libzip archive may target
+# another Apple platform (for example Mac Catalyst).
+cmake -S "$TP/libzip" -B "$ZIP_BUILD" "${CMAKE_TARGET[@]}" -DCMAKE_OSX_ARCHITECTURES=arm64 \
+    -DCMAKE_OSX_SYSROOT="$SDK" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+    -DZLIB_INCLUDE_DIR="$SDK/usr/include" -DZLIB_LIBRARY="$SDK/usr/lib/libz.tbd" -DENABLE_COMMONCRYPTO=OFF \
+    -DENABLE_GNUTLS=OFF -DENABLE_MBEDTLS=OFF -DENABLE_OPENSSL=OFF -DENABLE_WINDOWS_CRYPTO=OFF -DENABLE_BZIP2=OFF \
+    -DENABLE_LZMA=OFF -DENABLE_ZSTD=OFF -DBUILD_TOOLS=OFF -DBUILD_REGRESS=OFF -DBUILD_OSSFUZZ=OFF \
+    -DBUILD_EXAMPLES=OFF -DBUILD_DOC=OFF -DLIBZIP_DO_INSTALL=OFF >/dev/null
+cmake --build "$ZIP_BUILD" -j4 >/dev/null
 
 compile mbedtls -I"$TP/mbedtls/library" -- "$TP"/mbedtls/library/*.c
 compile plist -I"$TP/libplist/libcnary/include" -DPACKAGE_VERSION='"2.8.0-henge"' -- \
@@ -78,5 +78,5 @@ compile hengeobjc -fobjc-arc -- "$ROOT/host/curl_shim.m"
 
 rm -f "$BUILD/libhengerestore.a"
 xcrun --sdk $SDKNAME libtool -static -no_warning_for_no_symbols -o "$BUILD/libhengerestore.a" \
-    "${OBJS[@]}" "$DEPS/libzip/lib/libzip.a" 2>&1 | grep -v 'same member name' || true
+    "${OBJS[@]}" "$ZIP_BUILD/lib/libzip.a" 2>&1 | grep -v 'same member name' || true
 ls -la "$BUILD/libhengerestore.a"
